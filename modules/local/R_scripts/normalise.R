@@ -1,5 +1,11 @@
-# Normalise VNTR copy number estimates against samples with similar
-# exome-wide coverage profiles, based on Mukamel et al. 2021 (Science).
+# Normalise VNTR copy number estimates for technical coverage bias, using the
+# exome-wide coverage profiles of all samples. Two methods (--norm_method):
+#   pca : regress log(copy number) on the top principal components ("genomic waves")
+#         of the coverage profiles and divide out the predicted bias, adapted from
+#         Mukamel et al. 2026 (bioRxiv) -> cne_norm_pca (on the copy-number scale)
+#   knn : divide by the mean copy number of the k samples with the most similar
+#         coverage profile, based on Mukamel et al. 2021 (Science) -> cne_norm (~1)
+#   both: both columns
 
 library(data.table)
 
@@ -8,13 +14,20 @@ estimates_file <- args[1]               # estimates.tsv from COPY_NUMBER
 mosdepth_dir   <- args[2]               # folder with <sample>.regions.bed.gz
 repeats_file   <- args[3]               # UCSC simpleRepeat table
 out_file       <- args[4]
-k              <- as.integer(args[5])   # number of neighbours
+k              <- as.integer(args[5])   # number of neighbours (knn)
 depth_lo       <- as.numeric(args[6])   # keep windows with mean depth in [lo, hi]
 depth_hi       <- as.numeric(args[7])
 exclude_region <- args[8]               # region around the gene, e.g. chr6:159530000-161666000
+method         <- if (length(args) >= 9) args[9] else "pca"            # pca, knn or both
+n_pcs          <- if (length(args) >= 10) as.integer(args[10]) else 10L # number of PCs (pca)
+
+if (!method %in% c("pca", "knn", "both")) stop("--norm_method must be pca, knn or both, got: ", method)
+run_pca <- method %in% c("pca", "both")
+run_knn <- method %in% c("knn", "both")
 
 n_sub    <- 200    # samples used to choose windows
-top_frac <- 0.10   # keep the most variable windows (batch-informative)
+top_frac <- 0.10   # knn: keep the most variable windows (batch-informative)
+pca_crop <- 4      # pca: crop standardised window depths to [-x, x] (CNV outliers)
 
 # read .gz without needing R.utils
 read_gz <- function(f, ...) fread(cmd = paste("gzip -dc", shQuote(f)), ...)
@@ -38,9 +51,13 @@ files <- files[ids]
 est   <- est[match(ids, sample)]
 message(length(ids), " samples with both mosdepth output and estimate ",
         "(mosdepth: ", n_mosdepth, ", estimates: ", n_est, ")")
-if (length(ids) <= k) {
+if (run_knn && length(ids) <= k) {
   stop("need more than ", k, " samples with both mosdepth output and estimate, found ", length(ids),
        ". Lower --norm_neighbours or check that mosdepth files are named <sample>.regions.bed.gz")
+}
+if (run_pca && length(ids) <= 2 * n_pcs) {
+  stop("need more than ", 2 * n_pcs, " samples with both mosdepth output and estimate for ", n_pcs,
+       " PCs, found ", length(ids), ". Lower --norm_pcs or check that mosdepth files are named <sample>.regions.bed.gz")
 }
 
 ## ---------------- choose windows ----------------
@@ -91,21 +108,47 @@ mu <- rowMeans(M)
 Z  <- (M - mu) / sqrt(mu)
 rm(M); invisible(gc())
 
-# rescale so the median window has SD 1, keep most variable windows, crop
+# rescale so the median window has SD 1
 sds <- sqrt(rowMeans(Z^2))
 Z   <- Z / median(sds)
 sds <- sds / median(sds)
-Z   <- Z[sds >= quantile(sds, 1 - top_frac), , drop = FALSE]
-Z   <- pmin(pmax(Z, -2), 2)
-message(nrow(Z), " batch-informative windows used for distances")
 
-# distances between samples and k nearest neighbours
-D <- as.matrix(dist(t(Z)))
-diag(D) <- Inf
-nb <- t(apply(D, 1, function(d) order(d)[1:k]))
+## ---------------- pca: genomic wave PCs on all kept windows ----------------
+if (run_pca) {
+  # sample x sample Gram matrix -> eigenvectors = sample PC scores (cheaper than prcomp on windows)
+  Zp <- pmin(pmax(Z, -pca_crop), pca_crop)
+  Zp <- sweep(Zp, 2, colMeans(Zp))
+  G  <- crossprod(Zp) / nrow(Zp)
+  rm(Zp); invisible(gc())
+  eg  <- eigen(G, symmetric = TRUE)
+  pcs <- eg$vectors[, 1:n_pcs, drop = FALSE] %*% diag(sqrt(pmax(eg$values[1:n_pcs], 0)), n_pcs)
+  message("coverage PCs: variance explained by top ", n_pcs, " = ",
+          round(sum(eg$values[1:n_pcs]) / sum(eg$values), 3))
+  rm(G, eg); invisible(gc())
 
-## ---------------- normalise ----------------
-est[, cne_norm := cne_vntr / sapply(seq_len(.N), function(i) mean(cne_vntr[nb[i, ]], na.rm = TRUE))]
+  # regress log copy number on the PCs and divide out the predicted (centred) bias
+  ok   <- !is.na(est$cne_vntr) & est$cne_vntr > 0
+  fit  <- lm(log(est$cne_vntr[ok]) ~ pcs[ok, , drop = FALSE])
+  bias <- fitted(fit) - mean(fitted(fit))
+  est[, cne_norm_pca := NA_real_]
+  est[which(ok), cne_norm_pca := cne_vntr / exp(bias)]
+  message("R2 of log copy number on ", n_pcs, " coverage PCs = ", round(summary(fit)$r.squared, 3))
+}
+
+## ---------------- knn: k nearest coverage neighbours ----------------
+if (run_knn) {
+  # keep most variable windows, crop
+  Zk <- Z[sds >= quantile(sds, 1 - top_frac), , drop = FALSE]
+  Zk <- pmin(pmax(Zk, -2), 2)
+  message(nrow(Zk), " batch-informative windows used for distances")
+
+  # distances between samples and k nearest neighbours
+  D <- as.matrix(dist(t(Zk)))
+  diag(D) <- Inf
+  nb <- t(apply(D, 1, function(d) order(d)[1:k]))
+
+  est[, cne_norm := cne_vntr / sapply(seq_len(.N), function(i) mean(cne_vntr[nb[i, ]], na.rm = TRUE))]
+}
 
 fwrite(est, out_file, sep = "\t")
 message("written: ", out_file)

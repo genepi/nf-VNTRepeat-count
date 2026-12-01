@@ -82,16 +82,24 @@ The default `--nonrep_bed` coordinates are for hg38. For other references, such 
 
 ### Normalisation
 
-With `--normalise`, the copy number of each sample is divided by the mean copy number of the samples with the most similar genome-wide coverage profile, based on Mukamel et al. 2021 (Science). The result is the `cne_norm` column in `results/estimates/estimates_normalised.tsv`.
+With `--normalise`, the copy number of each sample is corrected for technical coverage bias, using the genome-wide coverage profiles of all samples. Two methods are available with `--norm_method`:
 
-The coverage profiles are computed with [mosdepth](https://github.com/brentp/mosdepth) in 1 kb windows from the `--bam_dir` BAM files. These must be whole-exome or whole-genome BAM files, with a `.bai` index next to each one, and there must be more samples than `--norm_neighbours`. The mosdepth output is written to `results/mosdepth/`, and you can reuse it in later runs with `--mosdepth_dir`.
+- `pca` (default): the log copy number is regressed on the top principal components of the coverage profiles ("genomic waves"), and each copy number is divided by its predicted technical bias. Adapted from Mukamel et al. 2026 (bioRxiv). The result is the `cne_norm_pca` column, on the copy-number scale.
+- `knn`: the copy number of each sample is divided by the mean copy number of the samples with the most similar coverage profile, based on Mukamel et al. 2021 (Science). The result is the `cne_norm` column, a ratio around 1.
+- `both`: both columns.
+
+The results are written to `results/estimates/estimates_normalised.tsv`.
+
+The coverage profiles are computed with [mosdepth](https://github.com/brentp/mosdepth) in 1 kb windows from the `--bam_dir` BAM files. These must be whole-exome or whole-genome BAM files, with a `.bai` index next to each one, and there must be enough samples (more than `--norm_neighbours` for `knn`, more than twice `--norm_pcs` for `pca`; in practice several hundred). The mosdepth output is written to `results/mosdepth/`, and you can reuse it in later runs with `--mosdepth_dir`.
 
 | Parameter | Description | Default |
 | --- | --- | --- |
 | `--normalise` | Run the normalisation | `false` |
 | `--mosdepth_dir` | Folder with `<sample>.regions.bed.gz` from an earlier run. Skips mosdepth | Not set |
 | `--repeats_file` | UCSC simpleRepeat table for your reference; windows overlapping it are excluded | [hg38 `simpleRepeat.txt.gz`](https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/simpleRepeat.txt.gz) |
-| `--norm_neighbours` | Number of neighbours | `200` |
+| `--norm_method` | `pca`, `knn` or `both` | `pca` |
+| `--norm_pcs` | Number of coverage principal components (`pca`) | `10` |
+| `--norm_neighbours` | Number of neighbours (`knn`) | `200` |
 | `--norm_depth_min`, `--norm_depth_max` | Keep windows with a mean depth in this range. Adjust to your sequencing depth | `30`, `300` |
 | `--norm_exclude_region` | Region around the gene, excluded from the windows | `chr6:159530000-161666000` (LPA ±1 Mb, GRCh38) |
 
