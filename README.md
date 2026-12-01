@@ -95,6 +95,7 @@ The coverage profiles are computed with [mosdepth](https://github.com/brentp/mos
 | Parameter | Description | Default |
 | --- | --- | --- |
 | `--normalise` | Run the normalisation | `false` |
+| `--estimates` | Normalisation only: an existing `estimates.tsv` with the columns `sample` and `cne_vntr`. Skips the BAM processing and needs `--mosdepth_dir` | Not set |
 | `--mosdepth_dir` | Folder with `<sample>.regions.bed.gz` from an earlier run. Skips mosdepth | Not set |
 | `--repeats_file` | UCSC simpleRepeat table for your reference; windows overlapping it are excluded | [hg38 `simpleRepeat.txt.gz`](https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/simpleRepeat.txt.gz) |
 | `--norm_method` | `pca`, `knn` or `both` | `pca` |
@@ -102,6 +103,16 @@ The coverage profiles are computed with [mosdepth](https://github.com/brentp/mos
 | `--norm_neighbours` | Number of neighbours (`knn`) | `200` |
 | `--norm_depth_min`, `--norm_depth_max` | Keep windows with a mean depth in this range. Adjust to your sequencing depth | `30`, `300` |
 | `--norm_exclude_region` | Region around the gene, excluded from the windows | `chr6:159530000-161666000` (LPA ±1 Mb, GRCh38) |
+
+#### Normalisation only
+
+To normalise existing estimates without reprocessing the BAM files, pass the estimates file and the mosdepth output from an earlier run. `--bam_dir` and `--bam_dir_vntr` are not needed in this mode. The sample names in the estimates file must match the mosdepth file names (`<sample>.regions.bed.gz`).
+
+```bash
+nextflow run main.nf -profile docker --normalise \
+    --estimates results/estimates/estimates.tsv \
+    --mosdepth_dir results/mosdepth
+```
 
 #### Simple repeats file
 
