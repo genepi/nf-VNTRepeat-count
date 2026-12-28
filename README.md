@@ -80,48 +80,6 @@ All files ending in `.bam` directly inside each directory are used as input. CRA
 
 The default `--nonrep_bed` coordinates are for hg38. For other references, such as hg37, pass your own BED files with `--nonrep_bed`.
 
-### Normalisation
-
-With `--normalise`, the copy number of each sample is corrected for technical coverage bias, using the genome-wide coverage profiles of all samples. Two methods are available with `--norm_method`:
-
-- `pca` (default): the log copy number is regressed on the top principal components of the coverage profiles ("genomic waves"), and each copy number is divided by its predicted technical bias. Adapted from Mukamel et al. 2026 (bioRxiv). The result is the `cne_norm_pca` column, on the copy-number scale.
-- `knn`: the copy number of each sample is divided by the mean copy number of the samples with the most similar coverage profile, based on Mukamel et al. 2021 (Science). The result is the `cne_norm` column, a ratio around 1.
-- `both`: both columns.
-
-The results are written to `results/estimates/estimates_normalised.tsv`.
-
-The coverage profiles are computed with [mosdepth](https://github.com/brentp/mosdepth) in 1 kb windows from the `--bam_dir` BAM files. These must be whole-exome or whole-genome BAM files, with a `.bai` index next to each one, and there must be enough samples (more than `--norm_neighbours` for `knn`, more than twice `--norm_pcs` for `pca`; in practice several hundred). The mosdepth output is written to `results/mosdepth/`, and you can reuse it in later runs with `--mosdepth_dir`.
-
-| Parameter | Description | Default |
-| --- | --- | --- |
-| `--normalise` | Run the normalisation | `false` |
-| `--estimates` | Normalisation only: an existing `estimates.tsv` with the columns `sample` and `cne_vntr`. Skips the BAM processing and needs `--mosdepth_dir` | Not set |
-| `--mosdepth_dir` | Folder with `<sample>.regions.bed.gz` from an earlier run. Skips mosdepth | Not set |
-| `--repeats_file` | UCSC simpleRepeat table for your reference; windows overlapping it are excluded | [hg38 `simpleRepeat.txt.gz`](https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/simpleRepeat.txt.gz) |
-| `--norm_method` | `pca`, `knn` or `both` | `pca` |
-| `--norm_pcs` | Number of coverage principal components (`pca`) | `10` |
-| `--norm_neighbours` | Number of neighbours (`knn`) | `200` |
-| `--norm_depth_min`, `--norm_depth_max` | Keep windows with a mean depth in this range. Adjust to your sequencing depth | `30`, `300` |
-| `--norm_exclude_region` | Region around the gene, excluded from the windows | `chr6:159530000-161666000` (LPA ±1 Mb, GRCh38) |
-
-#### Normalisation only
-
-To normalise existing estimates without reprocessing the BAM files, pass the estimates file and the mosdepth output from an earlier run. `--bam_dir` and `--bam_dir_vntr` are not needed in this mode. The sample names in the estimates file must match the mosdepth file names (`<sample>.regions.bed.gz`).
-
-```bash
-nextflow run main.nf -profile docker --normalise \
-    --estimates results/estimates/estimates.tsv \
-    --mosdepth_dir results/mosdepth
-```
-
-#### Simple repeats file
-
-The normalisation supports hg38 BAM files only. By default the UCSC hg38 simpleRepeat table is downloaded when the pipeline runs:
-
-https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/simpleRepeat.txt.gz
-
-On machines without internet access, download this file first and pass the local path with `--repeats_file`. Use the file as downloaded. The pipeline reads the chromosome, start and end from columns 2 to 4, so a 3-column BED file exported from the UCSC Table Browser will not work.
-
 ### Using another gene
 
 The pipeline works for any gene if you have its VNTR coordinates and non-repetitive coordinates, plus BAM files covering the gene and BAM files realigned to the VNTR reference.
@@ -135,6 +93,38 @@ nextflow run main.nf -profile docker \
     --nonrep_bed '/path/to/beds/nonrep-*.bed' \
     --vntr_bed '/path/to/beds/vntr-*.bed'
 ```
+
+### Normalisation
+
+The normalization approach used here was introduced and developed in two landmark studies, [Mukamel et al. (2021)](https://www.science.org/doi/10.1126/science.abg8289) and [Mukamel et al. (2026)](https://www.biorxiv.org/content/10.64898/2026.11.16.767202v1). In our isoform data, normalization improves the allele sum estimates, so we also provide it as an option in this pipeline.
+
+**If you use this normalization, please cite both studies:**
+
+- Mukamel RE, Handsaker RE, Sherman MA, et al. Protein-coding repeat polymorphisms strongly shape diverse human phenotypes. *Science* 373, 1499–1505 (2021). https://doi.org/10.1126/science.abg8289
+- Mukamel RE, Rubinacci S, Kamitaki N, et al. The genetic architecture of lipoprotein(a): simplicity, complexity, and mutability. *bioRxiv* (2026). https://doi.org/10.64898/2026.11.16.767202
+
+
+With `--normalise`, the copy number of each sample is corrected for technical coverage bias, using the genome-wide coverage profiles of all samples. Two methods are available with `--norm_method`:
+
+The results are written to `results/estimates/estimates_normalised.tsv`.
+
+The coverage profiles are computed with [mosdepth](https://github.com/brentp/mosdepth) in 1 kb windows from the `--bam_dir` BAM files. 
+
+| Parameter | Description | Default |
+| --- | --- | --- |
+| `--normalise` | Run the normalisation | `false` |
+| `--estimates` | Normalisation only: an existing `estimates.tsv` with the columns `sample` and `cne_vntr`. Skips the BAM processing and needs `--mosdepth_dir` | Not set |
+| `--mosdepth_dir` | Folder with `<sample>.regions.bed.gz` from an earlier run. Skips mosdepth | Not set |
+| `--repeats_file` | UCSC simpleRepeat table for your reference; windows overlapping it are excluded | [hg38 `simpleRepeat.txt.gz`](https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/simpleRepeat.txt.gz) |
+
+
+#### Simple repeats file
+
+The normalisation supports hg38 BAM files only. By default the UCSC hg38 simpleRepeat table is downloaded when the pipeline runs:
+
+https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/simpleRepeat.txt.gz
+
+On machines without internet access, download this file first and pass the local path with `--repeats_file`. Use the file as downloaded. The pipeline reads the chromosome, start and end from columns 2 to 4, so a 3-column BED file exported from the UCSC Table Browser will not work.
 
 ## Output
 
