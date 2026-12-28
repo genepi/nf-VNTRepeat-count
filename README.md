@@ -103,8 +103,7 @@ The normalization approach used here was introduced and developed in two landmar
 - Mukamel RE, Handsaker RE, Sherman MA, et al. Protein-coding repeat polymorphisms strongly shape diverse human phenotypes. *Science* 373, 1499–1505 (2021). https://doi.org/10.1126/science.abg8289
 - Mukamel RE, Rubinacci S, Kamitaki N, et al. The genetic architecture of lipoprotein(a): simplicity, complexity, and mutability. *bioRxiv* (2026). https://doi.org/10.64898/2026.11.16.767202
 
-
-With `--normalise`, the copy number of each sample is corrected for technical coverage bias, using the genome-wide coverage profiles of all samples. Two methods are available with `--norm_method`:
+With `--normalise`, the copy number of each sample is corrected for technical coverage bias, using the genome-wide coverage profiles of all samples. 
 
 The results are written to `results/estimates/estimates_normalised.tsv`.
 
